@@ -3,7 +3,6 @@
 
 use std::any::Any;
 use std::cmp::Ordering;
-use std::convert::TryInto;
 use std::fmt::{Display, Formatter};
 use std::hash::Hash;
 use std::{fmt, io};
@@ -12,7 +11,6 @@ use erased_serde::serialize_trait_object;
 use failure::Fail;
 use serde::{Deserialize, Serialize};
 
-use ton_block::ShardIdent;
 pub use ton_types::Result;
 use ton_types::UInt256;
 
@@ -296,37 +294,6 @@ impl Display for BlockIdExt {
             hex::encode(self.root_hash.0),
             hex::encode(self.file_hash.0)
         )
-    }
-}
-
-impl From<&ton_block::BlockIdExt> for BlockIdExt {
-    fn from(block_id_ext: &ton_block::BlockIdExt) -> Self {
-        Self {
-            workchain: block_id_ext.shard().workchain_id(),
-            shard: block_id_ext.shard().shard_prefix_with_tag() as i64,
-            seqno: block_id_ext.seq_no() as i32,
-            root_hash: block_id_ext.root_hash().into(),
-            file_hash: block_id_ext.file_hash().into(),
-        }
-    }
-}
-
-impl From<ton_block::BlockIdExt> for BlockIdExt {
-    fn from(block_id_ext: ton_block::BlockIdExt) -> Self {
-        Self::from(&block_id_ext)
-    }
-}
-
-impl TryInto<ton_block::BlockIdExt> for &BlockIdExt {
-    type Error = failure::Error;
-
-    fn try_into(self) -> Result<ton_block::BlockIdExt> {
-        Ok(ton_block::BlockIdExt::with_params(
-            ShardIdent::with_tagged_prefix(self.workchain, self.shard as u64)?,
-            self.seqno as u32,
-            self.root_hash.into(),
-            self.file_hash.into(),
-        ))
     }
 }
 
