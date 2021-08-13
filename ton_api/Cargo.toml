@@ -11,14 +11,15 @@ description = "Minimal wrappers for TON serialization using TL-schema"
 edition = "2018"
 
 [dependencies]
+anyhow = "1.0"
 byteorder = "1.4"
 erased-serde = "0.3"
 extfmt = "0.1"
-failure = "0.1"
+hex = "0.4"
 lazy_static = "1.4"
 rand = "0.7"
 serde = { version = "1.0", features = ["derive"] }
-hex = "0.4"
+thiserror = "1.0"
 
 ton_types = { git = "https://github.com/broxus/ton-labs-types.git" }
 
@@ -29,9 +30,6 @@ features = ["serde"]
 [dependencies.secstr]
 version = "0.4"
 features = ["serde"]
-
-[build-dependencies]
-failure = "0.1"
 
 [build-dependencies.ton_tl_codegen]
 path = "../ton_tl_codegen"

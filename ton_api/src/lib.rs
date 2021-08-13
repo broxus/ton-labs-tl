@@ -8,7 +8,6 @@ use std::hash::Hash;
 use std::{fmt, io};
 
 use erased_serde::serialize_trait_object;
-use failure::Fail;
 use serde::{Deserialize, Serialize};
 
 pub use ton_types::Result;
@@ -42,8 +41,8 @@ impl fmt::Debug for ConstructorNumber {
 }
 
 /// Struct for handling mismatched constructor number
-#[derive(Debug, Fail)]
-#[fail(display = "expected a constructor in {:?}; got {:?}", expected, received)]
+#[derive(Debug, thiserror::Error)]
+#[error("expected a constructor in {:?}; got {:?}", expected, received)]
 pub struct InvalidConstructor {
     pub expected: Vec<ConstructorNumber>,
     pub received: ConstructorNumber,
