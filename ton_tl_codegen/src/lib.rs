@@ -20,7 +20,6 @@ pub mod parser {
 
     use pom::char_class::{alphanum, digit, hex_digit};
     use pom::parser::*;
-    use pom::{self, Parser};
 
     #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
     pub enum Type {
@@ -179,44 +178,44 @@ pub mod parser {
         String::from_utf8(v).unwrap()
     }
 
-    fn simple_space() -> Parser<u8, ()> {
+    fn simple_space<'a>() -> Parser<'a, u8, ()> {
         one_of(b" \t\r\n").repeat(0..).discard()
     }
 
-    fn ident() -> Parser<u8, String> {
+    fn ident<'a>() -> Parser<'a, u8, String> {
         (is_a(alphanum) | sym(b'_')).repeat(1..).map(utf8)
     }
 
-    fn dotted_ident() -> Parser<u8, Vec<String>> {
+    fn dotted_ident<'a>() -> Parser<'a, u8, Vec<String>> {
         ((ident() - sym(b'.')).repeat(0..) + ident()).map(|(mut v, i)| {
             v.push(i);
             v
         })
     }
 
-    fn tl_id() -> Parser<u8, u32> {
+    fn tl_id<'a>() -> Parser<'a, u8, u32> {
         sym(b'#')
             * is_a(hex_digit)
                 .repeat(0..9)
                 .convert(|s| u32::from_str_radix(&utf8(s), 16))
     }
 
-    fn decimal() -> Parser<u8, u32> {
+    fn decimal<'a>() -> Parser<'a, u8, u32> {
         is_a(digit).repeat(0..).convert(|s| utf8(s).parse())
     }
 
-    fn ty_flag() -> Parser<u8, Type> {
+    fn ty_flag<'a>() -> Parser<'a, u8, Type> {
         (ident() - sym(b'.') + decimal() - sym(b'?') + call(ty))
             .map(|((name, bit), ty)| Type::Flagged(name, bit, Box::new(ty)))
     }
 
-    fn ty_generic() -> Parser<u8, Type> {
+    fn ty_generic<'a>() -> Parser<'a, u8, Type> {
         (sym(b'(') * dotted_ident() - simple_space() + call(ty) - sym(b')'))
             .map(|(name, ty)| Type::Generic(name, Box::new(ty)))
             | (dotted_ident() - sym(b'<') + call(ty) - sym(b'>')).map(|(name, ty)| Type::Generic(name, Box::new(ty)))
     }
 
-    fn ty() -> Parser<u8, Type> {
+    fn ty<'a>() -> Parser<'a, u8, Type> {
         (sym(b'#').map(|_| Type::Int))
             | (sym(b'!') * ident().map(Type::TypeParameter))
             | ty_flag()
@@ -224,18 +223,18 @@ pub mod parser {
             | dotted_ident().map(Type::Named)
     }
 
-    fn ty_space_generic() -> Parser<u8, Type> {
+    fn ty_space_generic<'a>() -> Parser<'a, u8, Type> {
         let space_generic = dotted_ident() - simple_space() + ty();
         space_generic.map(|(name, ty)| Type::Generic(name, Box::new(ty))) | ty()
     }
 
-    fn base_field() -> Parser<u8, Field> {
+    fn base_field<'a>() -> Parser<'a, u8, Field> {
         (ident() - sym(b':') + ty())
             .map(|(name, ty)| Field { name: Some(name), ty })
             .name("field")
     }
 
-    fn repeated_field() -> Parser<u8, Field> {
+    fn repeated_field<'a>() -> Parser<'a, u8, Field> {
         ((decimal() - simple_space() * sym(b'*') * simple_space()).opt() + sym(b'[') * call(base_fields) - seq(b" ]"))
             .map(|(repeat_count, fv)| Field {
                 name: None,
@@ -243,29 +242,28 @@ pub mod parser {
             })
     }
 
-    fn base_field_anonymous_or_repeated() -> Parser<u8, Field> {
+    fn base_field_anonymous_or_repeated<'a>() -> Parser<'a, u8, Field> {
         repeated_field() | base_field() | ty().map(|ty| Field { name: None, ty })
     }
 
-    fn base_fields() -> Parser<u8, Vec<Field>> {
+    fn base_fields<'a>() -> Parser<'a, u8, Vec<Field>> {
         (simple_space() * base_field_anonymous_or_repeated()).repeat(0..)
     }
 
-    fn ty_param_field() -> Parser<u8, Field> {
+    fn ty_param_field<'a>() -> Parser<'a, u8, Field> {
         sym(b'{') * base_field() - sym(b'}')
     }
 
-    fn fields() -> Parser<u8, (Vec<Field>, Vec<Field>)> {
+    fn fields<'a>() -> Parser<'a, u8, (Vec<Field>, Vec<Field>)> {
         ((simple_space().opt() * sym(b'?')).map(|_| (vec![], vec![])))
             | ((simple_space() * ty_param_field()).repeat(0..) + base_fields())
     }
 
-    fn output_and_matched<T: 'static>(inner: Parser<u8, T>) -> Parser<u8, Matched<T>> {
-        Parser::new(move |input| {
-            let start = input.position();
-            let output = inner.parse(input)?;
-            let end = input.position();
-            Ok(Matched(output, utf8(input.segment(start, end))))
+    fn output_and_matched<'a, T: 'a>(inner: Parser<'a, u8, T>) -> Parser<'a, u8, Matched<T>> {
+        Parser::new(move |input, start| {
+            inner
+                .parse_at(input, start)
+                .map(|(output, end)| (Matched(output, utf8(input[start..end].to_vec())), end))
         })
     }
 
@@ -296,7 +294,7 @@ pub mod parser {
         }
     }
 
-    fn constructor() -> Parser<u8, Constructor<Type, Field>> {
+    fn constructor<'a>() -> Parser<'a, u8, Constructor<Type, Field>> {
         (output_and_matched(dotted_ident()) + tl_id().opt() + fields() - simple_space() - sym(b'=') - simple_space()
             + output_and_matched(ty_space_generic())
             - sym(b';'))
@@ -319,15 +317,15 @@ pub mod parser {
         .name("constructor")
     }
 
-    fn delimiter() -> Parser<u8, Delimiter> {
+    fn delimiter<'a>() -> Parser<'a, u8, Delimiter> {
         seq(b"---types---").map(|_| Delimiter::Types) | seq(b"---functions---").map(|_| Delimiter::Functions)
     }
 
-    fn layer() -> Parser<u8, u32> {
+    fn layer<'a>() -> Parser<'a, u8, u32> {
         seq(b"// LAYER ") * decimal()
     }
 
-    fn space() -> Parser<u8, ()> {
+    fn space<'a>() -> Parser<'a, u8, ()> {
         let end_comment = || seq(b"*/");
         (one_of(b" \t\r\n").discard()
             | (seq(b"//") - !(seq(b" LAYER ")) - none_of(b"\r\n").repeat(0..)).discard()
@@ -336,22 +334,21 @@ pub mod parser {
         .discard()
     }
 
-    fn item() -> Parser<u8, Matched<Item>> {
+    fn item<'a>() -> Parser<'a, u8, Matched<Item>> {
         output_and_matched({
             delimiter().map(Item::Delimiter) | constructor().map(Item::Constructor) | layer().map(Item::Layer)
         }) - space()
     }
 
-    fn lines() -> Parser<u8, Vec<Matched<Item>>> {
+    fn lines<'a>() -> Parser<'a, u8, Vec<Matched<Item>>> {
         space() * item().repeat(0..) - end()
     }
 
     pub fn parse_string(input: &str) -> Result<Vec<Matched<Item>>, pom::Error> {
-        let mut input = pom::DataInput::new(input.as_bytes());
-        lines().parse(&mut input)
+        lines().parse(input.as_bytes())
     }
 
-    fn name_ident() -> Parser<u8, NameChunks> {
+    fn name_ident<'a>() -> Parser<'a, u8, NameChunks> {
         ident().map(|s| NameChunks(vec![s]))
     }
 
@@ -360,8 +357,7 @@ pub mod parser {
 
     impl NameChunks {
         pub fn from_name(name: &str) -> Result<Self, pom::Error> {
-            let mut input = pom::DataInput::new(name.as_bytes());
-            (name_ident() - end()).parse(&mut input)
+            (name_ident() - end()).parse(name.as_bytes())
         }
 
         pub fn as_snake_case(&self) -> String {
