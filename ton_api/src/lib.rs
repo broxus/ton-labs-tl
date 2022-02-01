@@ -50,13 +50,19 @@ pub struct InvalidConstructor {
 
 /// Struct for deserializing TL-scheme objects from any `io::Read`
 pub struct Deserializer<'r> {
+    length: usize,
+    position: usize,
     reader: &'r mut dyn io::Read,
 }
 
 impl<'r> Deserializer<'r> {
     /// Create `Deserializer` with given `io::Read` trait object
-    pub fn new(reader: &'r mut dyn io::Read) -> Self {
-        Deserializer { reader }
+    pub fn new(bytes: &'r mut &[u8]) -> Self {
+        Deserializer {
+            length: bytes.len(),
+            position: 0,
+            reader: bytes,
+        }
     }
 
     /// Read `ConstructorNumber` from reader
@@ -83,11 +89,18 @@ impl<'r> Deserializer<'r> {
     pub fn just_default<D: Default>(&self) -> Result<D> {
         Ok(Default::default())
     }
+
+    #[inline(always)]
+    pub fn remaining(&self) -> usize {
+        self.length.saturating_sub(self.position)
+    }
 }
 
 impl<'r> io::Read for Deserializer<'r> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.reader.read(buf)
+        let n = self.reader.read(buf)?;
+        self.position += n;
+        Ok(n)
     }
 }
 

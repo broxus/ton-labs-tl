@@ -415,8 +415,20 @@ macro_rules! impl_vector {
             T: $det_de,
         {
             fn deserialize_bare(de: &mut Deserializer) -> Result<Self> {
-                let count = de.read_i32::<LittleEndian>()?;
-                let mut ret = Vec::with_capacity(count as usize);
+                let count = de.read_i32::<LittleEndian>()? as usize;
+
+                // Min item length is 4 bytes, so the remaining buffer size must
+                // be at least `4 * count` bytes
+                if count > (de.remaining() >> 2) {
+                    return Err(ton_types::error!(
+                        "unexpected eof for vector ({} items required)",
+                        count,
+                    ));
+                }
+
+                let mut ret = Vec::new();
+                ret.try_reserve_exact(count)?;
+
                 for _ in 0..count {
                     ret.push(de.$read_method()?);
                 }
@@ -474,7 +486,18 @@ impl BareDeserialize for Vec<u8> {
             (de.read_u24::<LittleEndian>()? as usize, 4)
         };
 
-        let mut buf = vec![0; len];
+        if len > de.remaining() {
+            return Err(ton_types::error!(
+                "unexpected eof for bytes ({} of {} bytes required)",
+                len,
+                de.remaining()
+            ));
+        }
+
+        let mut buf = Vec::new();
+        buf.try_reserve_exact(len)?;
+        buf.resize(len, 0);
+
         de.read_exact(&mut buf)?;
         have_read += len;
         let remainder = have_read % 4;
