@@ -21,6 +21,8 @@ pub mod parser {
     use pom::char_class::{alphanum, digit, hex_digit};
     use pom::parser::*;
 
+    use crc::{Crc, CRC_32_ISO_HDLC};
+
     #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
     pub enum Type {
         Int,
@@ -289,7 +291,7 @@ pub mod parser {
                 string += " = ";
                 string += &output;
 
-                Some(crc::crc32::checksum_ieee(string.as_bytes()))
+                Some(CRC.checksum(string.as_bytes()))
             }
         }
     }
@@ -393,6 +395,8 @@ pub mod parser {
             self.0.drain(0..(other.0.len()));
         }
     }
+
+    static CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 }
 
 fn fail_hard() -> Tokens {

@@ -16,7 +16,7 @@ proc-macro2 = "1.0"
 pom = "3.2"
 syn = "1.0"
 quote = "1.0"
-crc = "1.8"
+crc = "2.1.0"
 
 [features]
 default = []
