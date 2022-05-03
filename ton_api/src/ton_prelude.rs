@@ -2,10 +2,10 @@
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::marker::PhantomData;
 
-use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
+use byteorder::{LittleEndian, ReadBytesExt};
 use extfmt::Hexlify;
 use ordered_float::OrderedFloat;
 use rand::distributions::{Distribution, Standard};
@@ -65,9 +65,8 @@ macro_rules! impl_byteslike {
         }
 
         impl BareSerialize for $ty {
-            fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-                ser.write_all(&self.0)?;
-                Ok(())
+            fn serialize_bare(&self, ser: &mut Serializer) {
+                ser.writer.extend_from_slice(&self.0);
             }
         }
 
@@ -86,7 +85,7 @@ impl BareDeserialize for bytes {
 }
 
 impl BareSerialize for bytes {
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
+    fn serialize_bare(&self, ser: &mut Serializer) {
         ser.write_bare::<[u8]>(&self.0)
     }
 }
@@ -219,18 +218,15 @@ impl<T> BareSerialize for LengthPrefixed<T>
 where
     T: BoxedSerialize,
 {
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-        let inner = self.0.boxed_serialized_bytes()?;
-        ser.write_i32::<LittleEndian>(inner.len() as i32)?;
-        ser.write_all(&inner)?;
-        Ok(())
+    fn serialize_bare(&self, ser: &mut Serializer) {
+        let mut inner = self.0.boxed_serialized_bytes();
+        ser.writer.extend_from_slice(&(inner.len() as i32).to_le_bytes());
+        ser.writer.append(&mut inner);
     }
 }
 
 impl BareSerialize for () {
-    fn serialize_bare(&self, _ser: &mut Serializer) -> Result<()> {
-        Ok(())
-    }
+    fn serialize_bare(&self, _ser: &mut Serializer) {}
 }
 
 impl From<bool> for &'static Bool {
@@ -284,9 +280,8 @@ impl BareDeserialize for String {
 }
 
 impl BareSerialize for String {
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-        ser.write_bare::<[u8]>(self.as_bytes())?;
-        Ok(())
+    fn serialize_bare(&self, ser: &mut Serializer) {
+        ser.writer.extend_from_slice(self.as_bytes());
     }
 }
 
@@ -454,12 +449,11 @@ macro_rules! impl_vector {
         where
             T: $det_ser,
         {
-            fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-                ser.write_i32::<LittleEndian>(self.0.len() as i32)?;
+            fn serialize_bare(&self, ser: &mut Serializer) {
+                ser.writer.extend_from_slice(&(self.0.len() as i32).to_le_bytes());
                 for item in &self.0 {
-                    ser.$write_method(item)?;
+                    ser.$write_method(item);
                 }
-                Ok(())
             }
         }
 
@@ -510,30 +504,30 @@ impl BareDeserialize for Vec<u8> {
 }
 
 impl BareSerialize for [u8] {
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
+    fn serialize_bare(&self, ser: &mut Serializer) {
         let len = self.len();
         let mut have_written = if len < 254 {
-            ser.write_u8(len as u8)?;
+            ser.writer.push(len as u8);
             1
         } else {
-            ser.write_u8(254)?;
-            ser.write_u24::<LittleEndian>(len as u32)?;
+            ser.writer
+                .extend_from_slice(&[254, len as u8, (len >> 8) as u8, (len >> 16) as u8]);
             4
         };
 
-        ser.write_all(self)?;
+        ser.writer.extend_from_slice(self);
+
         have_written += len;
         let remainder = have_written % 4;
         if remainder != 0 {
             let buf = [0u8; 4];
-            ser.write_all(&buf[remainder..])?;
+            ser.writer.extend_from_slice(&buf[remainder..]);
         }
-        Ok(())
     }
 }
 
 macro_rules! impl_tl_primitive {
-    ($tltype:ident, $ptype:ty, $read:ident, $write:ident) => {
+    ($tltype:ident, $ptype:ty, $read:ident) => {
         pub type $tltype = $ptype;
 
         impl BareDeserialize for $ptype {
@@ -543,18 +537,17 @@ macro_rules! impl_tl_primitive {
         }
 
         impl BareSerialize for $ptype {
-            fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-                ser.$write::<LittleEndian>(*self)?;
-                Ok(())
+            fn serialize_bare(&self, ser: &mut Serializer) {
+                ser.writer.extend_from_slice(&self.to_le_bytes());
             }
         }
     };
 }
 
-impl_tl_primitive! { int, i32, read_i32, write_i32 }
-impl_tl_primitive! { uint, u32, read_u32, write_u32 }
-impl_tl_primitive! { long, i64, read_i64, write_i64 }
-impl_tl_primitive! { ulong, u64, read_u64, write_u64 }
+impl_tl_primitive! { int, i32, read_i32 }
+impl_tl_primitive! { uint, u32, read_u32 }
+impl_tl_primitive! { long, i64, read_i64 }
+impl_tl_primitive! { ulong, u64, read_u64 }
 
 pub type double = OrderedFloat<f64>;
 
@@ -565,9 +558,12 @@ impl BareDeserialize for double {
 }
 
 impl BareSerialize for double {
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()> {
-        ser.write_f64::<LittleEndian>(self.0)?;
-        Ok(())
+    fn serialize_bare(&self, ser: &mut Serializer) {
+        use byteorder::ByteOrder;
+
+        let mut buf = [0u8; 8];
+        LittleEndian::write_f64(&mut buf, self.0);
+        ser.writer.extend_from_slice(&buf);
     }
 }
 

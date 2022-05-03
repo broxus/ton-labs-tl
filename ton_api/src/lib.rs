@@ -35,7 +35,7 @@ mod ton_prelude;
 pub struct ConstructorNumber(pub u32);
 
 impl fmt::Debug for ConstructorNumber {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "#{:08x}", self.0)
     }
 }
@@ -49,15 +49,15 @@ pub struct InvalidConstructor {
 }
 
 /// Struct for deserializing TL-scheme objects from any `io::Read`
-pub struct Deserializer<'r> {
+pub struct Deserializer<'r, 's> {
     length: usize,
     position: usize,
-    reader: &'r mut dyn io::Read,
+    reader: &'r mut &'s [u8],
 }
 
-impl<'r> Deserializer<'r> {
+impl<'r, 's> Deserializer<'r, 's> {
     /// Create `Deserializer` with given `io::Read` trait object
-    pub fn new(bytes: &'r mut &[u8]) -> Self {
+    pub fn new(bytes: &'r mut &'s [u8]) -> Self {
         Deserializer {
             length: bytes.len(),
             position: 0,
@@ -96,7 +96,7 @@ impl<'r> Deserializer<'r> {
     }
 }
 
-impl<'r> io::Read for Deserializer<'r> {
+impl<'r, 's> io::Read for Deserializer<'r, 's> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.reader.read(buf)?;
         self.position += n;
@@ -182,58 +182,55 @@ impl DynamicDeserializer {
 
 /// Struct for serializing TL-scheme objects into any `io::Write`
 pub struct Serializer<'w> {
-    writer: &'w mut dyn io::Write,
+    writer: &'w mut Vec<u8>,
 }
 
 impl<'w> Serializer<'w> {
     /// Create `Serializer` with given `io::Write` trait object
-    pub fn new(writer: &'w mut dyn io::Write) -> Self {
+    pub fn new(writer: &'w mut Vec<u8>) -> Self {
         Serializer { writer }
     }
 
     /// Read `ConstructorNumber` into writer
-    pub fn write_constructor(&mut self, id: ConstructorNumber) -> Result<()> {
-        use byteorder::{LittleEndian, WriteBytesExt};
-        self.write_u32::<LittleEndian>(id.0)?;
-        Ok(())
+    pub fn write_constructor(&mut self, id: ConstructorNumber) {
+        self.writer.extend_from_slice(&id.0.to_le_bytes());
     }
 
     /// Serialize TL-object as bare value
     #[inline(always)]
-    pub fn write_bare<S: ?Sized + BareSerialize>(&mut self, obj: &S) -> Result<()> {
-        obj.serialize_bare(self)
+    pub fn write_bare<S: ?Sized + BareSerialize>(&mut self, obj: &S) {
+        obj.serialize_bare(self);
     }
 
     /// Serialize TL-object as boxed value
     #[inline(always)]
-    pub fn write_boxed<S: ?Sized + BoxedSerialize>(&mut self, obj: &S) -> Result<()> {
+    pub fn write_boxed<S: ?Sized + BoxedSerialize>(&mut self, obj: &S) {
         let (constructor, bare) = obj.serialize_boxed();
-        self.write_constructor(constructor)?;
-        self.write_bare(bare)?;
-        Ok(())
+        self.write_constructor(constructor);
+        self.write_bare(bare);
     }
 }
 
-impl<'w> io::Write for Serializer<'w> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.writer.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush()
-    }
-}
+// impl<'w> io::Write for Serializer<'w> {
+//     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+//         self.writer.write(buf)
+//     }
+//
+//     fn flush(&mut self) -> io::Result<()> {
+//         self.writer.flush()
+//     }
+// }
 
 /// Trait for bare type serialization
 pub trait BareSerialize {
     /// Write object as bare-serialized value using `Serializer`
-    fn serialize_bare(&self, ser: &mut Serializer) -> Result<()>;
+    fn serialize_bare(&self, ser: &mut Serializer);
 
     /// Write object as bare-serialized value into `Vec<u8>`
-    fn bare_serialized_bytes(&self) -> Result<Vec<u8>> {
+    fn bare_serialized_bytes(&self) -> Vec<u8> {
         let mut buf: Vec<u8> = vec![];
-        Serializer::new(&mut buf).write_bare(self)?;
-        Ok(buf)
+        Serializer::new(&mut buf).write_bare(self);
+        buf
     }
 }
 
@@ -243,10 +240,10 @@ pub trait BoxedSerialize {
     fn serialize_boxed(&self) -> (ConstructorNumber, &dyn BareSerialize);
 
     /// Serialize boxed type value into `Vec<u8>`
-    fn boxed_serialized_bytes(&self) -> Result<Vec<u8>> {
+    fn boxed_serialized_bytes(&self) -> Vec<u8> {
         let mut buf: Vec<u8> = vec![];
-        Serializer::new(&mut buf).write_boxed(self)?;
-        Ok(buf)
+        Serializer::new(&mut buf).write_boxed(self);
+        buf
     }
 }
 
@@ -309,31 +306,31 @@ impl Display for BlockIdExt {
     }
 }
 
-impl Display for crate::ton::int256 {
+impl Display for ton::int256 {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{}", hex::encode(self.0))
     }
 }
 
-impl From<UInt256> for crate::ton::int256 {
+impl From<UInt256> for ton::int256 {
     fn from(value: UInt256) -> Self {
         Self(value.into())
     }
 }
 
-impl From<&UInt256> for crate::ton::int256 {
+impl From<&UInt256> for ton::int256 {
     fn from(value: &UInt256) -> Self {
         Self(value.clone().into())
     }
 }
 
-impl Into<UInt256> for crate::ton::int256 {
+impl Into<UInt256> for ton::int256 {
     fn into(self) -> UInt256 {
         UInt256::from(self.0)
     }
 }
 
-impl Into<UInt256> for &crate::ton::int256 {
+impl Into<UInt256> for &ton::int256 {
     fn into(self) -> UInt256 {
         UInt256::from(self.0)
     }

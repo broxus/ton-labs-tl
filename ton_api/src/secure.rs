@@ -57,7 +57,7 @@ impl Hash for SecureBytes {
 }
 
 impl BareSerialize for SecureBytes {
-    fn serialize_bare(&self, ser: &mut crate::Serializer) -> crate::Result<()> {
+    fn serialize_bare(&self, ser: &mut crate::Serializer) {
         self.0.unsecure().serialize_bare(ser)
     }
 }

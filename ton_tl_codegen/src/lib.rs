@@ -64,11 +64,11 @@ pub mod parser {
             match *self {
                 Int => "#".to_owned(),
                 Flags => "flags".to_owned(),
-                Named(ref v) => Self::get_dotted_name(&v),
+                Named(ref v) => Self::get_dotted_name(v),
                 TypeParameter(ref ty) => ty.clone(),
-                Generic(ref v, ref ty) => Self::get_generic_name(&v, &ty),
-                Flagged(ref name, ref bit, ref ty) => Self::get_flagged_name(&name, *bit, &ty),
-                Repeated(repeat_count, ref fields) => Self::get_repeated_name(repeat_count, &fields),
+                Generic(ref v, ref ty) => Self::get_generic_name(v, ty),
+                Flagged(ref name, ref bit, ref ty) => Self::get_flagged_name(name, *bit, ty),
+                Repeated(repeat_count, ref fields) => Self::get_repeated_name(repeat_count, fields),
             }
         }
 
@@ -89,7 +89,7 @@ pub mod parser {
         }
 
         pub fn owned_names_vec(&self) -> Vec<String> {
-            self.names_vec().cloned().unwrap_or_else(Vec::new)
+            self.names_vec().cloned().unwrap_or_default()
         }
 
         pub fn namespaces(&self) -> &[String] {
@@ -1446,7 +1446,7 @@ impl Constructor<TypeIR, FieldIR> {
         let deserialize = self.as_struct_deserialize();
         let type_impl = self.as_type_impl(
             &name,
-            quote!(#serialize_destructure #serialize_stmts Ok(())),
+            quote!(#serialize_destructure #serialize_stmts),
             Some(quote!(#deserialize)),
         );
         let struct_block = self.as_struct_base(&name, matched);
@@ -1519,17 +1519,17 @@ impl Constructor<TypeIR, FieldIR> {
             let field_name = f.name();
             let local_name = f.local_name().unwrap_or_else(|| field_name.clone());
             if f.ty.is_flags() {
-                quote! { _ser. #write_method (&_flags)?; }
+                quote! { _ser. #write_method (&_flags); }
             } else if f.flag_bit.is_some() {
                 let local_ref = f.ty.local_reference_prefix();
                 quote! {
                     if let Some(inner) = #local_name {
-                        _ser. #write_method (#local_ref inner)?;
+                        _ser. #write_method (#local_ref inner);
                     }
                 }
             } else {
                 let prefix = f.ty.local_reference_prefix();
-                quote! { _ser. #write_method (#prefix #local_name)?; }
+                quote! { _ser. #write_method (#prefix #local_name); }
             }
         });
         quote! {
@@ -1635,7 +1635,7 @@ impl Constructor<TypeIR, FieldIR> {
 
         quote! {
             impl #serialize_generics crate::BareSerialize for #name #impl_generics {
-                fn serialize_bare(&self, _ser: &mut crate::Serializer) -> crate::Result<()> {
+                fn serialize_bare(&self, _ser: &mut crate::Serializer) {
                     #serialize
                 }
             }
@@ -1678,7 +1678,7 @@ where
     let mut new_name = NameChunks::from_name(&name).unwrap();
     let force_bare = additional_correction(&mut new_name, names);
     names.push(new_name.as_upper_camel_case());
-    let type_ir = TypeIR::from_names_and_hint(&names, force_bare);
+    let type_ir = TypeIR::from_names_and_hint(names, force_bare);
     resolve_map.insert(fixup_key, type_ir.clone());
     resolve_map.insert(names.clone(), type_ir);
     new_name
